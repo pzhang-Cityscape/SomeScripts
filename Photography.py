@@ -1,13 +1,21 @@
 import sys
-sys.path.append ('L:/16_Scripting/Python/## WIP Scripts (In House)/Anthony_Python_WIP/Snippets')
+from gui_change_support import add_snippets_path
 
-import gSheets_ServAcc
+add_snippets_path()
+
+try:
+    import gSheets_ServAcc
+except ImportError as error:
+    raise SystemExit(f"Could not load Google Sheets authentication from the Assets share: {error}") from error
 import gspread
 from pathlib import Path
 import os
 from datetime import date, datetime
 
-gc = gSheets_ServAcc.gServAcc()
+try:
+    gc = gSheets_ServAcc.gServAcc()
+except Exception as error:
+    raise SystemExit(f"Could not authenticate with Google Sheets: {error}") from error
 
 templatePhotographySheetID = "1pVugzeOnS_KcLgMZmQZxQNe2biy2-DGN-bpMv01X92U"
 templateProgressSheetID = "1aQTmF1yTx0jQys_Q3kI-53px5WoG6fxypCc3J37wd_c"
@@ -126,7 +134,7 @@ def addDetailsToDirectorySheet(jobName, newProgressSheetID, newPhotoSheetID, crm
     startcell = 'A'+str(v)
     end_cell = gspread.utils.rowcol_to_a1(v, len(values[0]))
     range_str = f"{startcell}:{end_cell}"
-    wks.update(range_str, values, raw=False)
+    wks.update(range_name=range_str, values=values, raw=False)
 
 def addToNewSheet(jobName, newSheetID):
     sh = gc.open_by_key(newSheetID)
@@ -137,14 +145,14 @@ def addToNewSheet(jobName, newSheetID):
     jobNameAR.pop(0)
     jName = '_'.join(jobNameAR)
 
-    wks.update('A2', jNum)
-    wks.update('B2', pMUser)
-    wks.update('B9', "=ARRAYFORMULA( COUNTA(B10:B) )", raw=False)
-    wks.update('C9', "=TEXTJOIN(\",\",1,UNIQUE(C10:C))", raw=False)
-    wks.update('D9', "=ARRAYFORMULA(IFS(AND(COUNTIF(D10:D,\"AVR1\"),COUNTIF(D10:D,\"AVR3\")),\"Both\",AND(COUNTIF(D10:D,\"AVR1\"),NOT(COUNTIF(D10:D,\"AVR3\"))),\"AVR1\",AND(NOT(COUNTIF(D10:D,\"AVR1\")),COUNTIF(D10:D,\"AVR3\")),\"AVR3\",COUNTIF(D10:D,\"\"),\"\"))", raw=False)
-    wks.update('F9', "=ARRAYFORMULA(IF(COUNTIF(F10:F, \"To be arranged\"), \"Yes\", \"No\"))", raw=False)
-    wks.update('H9', "=IF(SUMPRODUCT(--(H10:H<>\"\"))=0, \"No\", \"Yes\")", raw=False)
-    wks.update('K9', "Notes Summary:")
+    wks.update(range_name='A2', values=[[jNum]])
+    wks.update(range_name='B2', values=[[pMUser]])
+    wks.update(range_name='B9', values=[["=ARRAYFORMULA( COUNTA(B10:B) )"]], raw=False)
+    wks.update(range_name='C9', values=[["=TEXTJOIN(\",\",1,UNIQUE(C10:C))"]], raw=False)
+    wks.update(range_name='D9', values=[["=ARRAYFORMULA(IFS(AND(COUNTIF(D10:D,\"AVR1\"),COUNTIF(D10:D,\"AVR3\")),\"Both\",AND(COUNTIF(D10:D,\"AVR1\"),NOT(COUNTIF(D10:D,\"AVR3\"))),\"AVR1\",AND(NOT(COUNTIF(D10:D,\"AVR1\")),COUNTIF(D10:D,\"AVR3\")),\"AVR3\",COUNTIF(D10:D,\"\"),\"\"))"]], raw=False)
+    wks.update(range_name='F9', values=[["=ARRAYFORMULA(IF(COUNTIF(F10:F, \"To be arranged\"), \"Yes\", \"No\"))"]], raw=False)
+    wks.update(range_name='H9', values=[["=IF(SUMPRODUCT(--(H10:H<>\"\"))=0, \"No\", \"Yes\")"]], raw=False)
+    wks.update(range_name='K9', values=[["Notes Summary:"]])
 
 
 def addToOverviewPhotogSheet(jobName, newSheetID, progressSheetID):
@@ -170,19 +178,22 @@ def addToOverviewPhotogSheet(jobName, newSheetID, progressSheetID):
     startcell = 'A'+str(v)
     end_cell = gspread.utils.rowcol_to_a1(v, len(values[0]))
     range_str = f"{startcell}:{end_cell}"
-    wks.update(range_str, values, raw=False)
+    wks.update(range_name=range_str, values=values, raw=False)
 
 
 
 project = "9999_testing_Rishihan"
 project_manager = "Anthony Lester (Testing)"
 
-newPhotoSheetID = copyPhotogBriefSheet(project, project_manager)
-newProgressSheetID = copyProgressSheet(project, project_manager)
+try:
+    newPhotoSheetID = copyPhotogBriefSheet(project, project_manager)
+    newProgressSheetID = copyProgressSheet(project, project_manager)
 
-addDetailsToDirectorySheet(project, newProgressSheetID, newPhotoSheetID, None)
-putprjDatatoSheet(newProgressSheetID, 'Project Name', project)
-putprjDatatoSheet(newProgressSheetID, 'Project Manager', project_manager)
+    addDetailsToDirectorySheet(project, newProgressSheetID, newPhotoSheetID, None)
+    putprjDatatoSheet(newProgressSheetID, 'Project Name', project)
+    putprjDatatoSheet(newProgressSheetID, 'Project Manager', project_manager)
 
-addToNewSheet(project, newPhotoSheetID)
-addToOverviewPhotogSheet(project, newPhotoSheetID, newProgressSheetID)
+    addToNewSheet(project, newPhotoSheetID)
+    addToOverviewPhotogSheet(project, newPhotoSheetID, newProgressSheetID)
+except Exception as error:
+    raise SystemExit(f"Photography setup stopped for {project}: {error}. Check for partial changes before retrying.") from error

@@ -1,4 +1,3 @@
-import glob
 # Tkinter controls for this script's existing window layouts and event handlers.
 from functools import partial as _tk_partial
 from queue import Empty as _TkEmpty, Queue as _TkQueue
@@ -190,24 +189,21 @@ ui = _TkUI
 
 import os
 import sys
-import openpyxl
 import threading
 from pathlib import Path
-from importlib import reload
 import time
-import datetime
 import typing
 
-sys.path.append('L:/16_Scripting/Python/## WIP Scripts (In House)/Rishi_Python_WIP/cs_filesystem')
-sys.path.append('L:/16_Scripting/Python/## WIP Scripts (In House)/Anthony_Python_WIP/Snippets')
-try:
-    import cs_filesystem
-    import tracking
-except Exception as error:
-    print(error)
-    sys.exit(1)
+from gui_change_support import (
+    add_snippets_path, archive_views, job_folder, latest_viewlist, old_job_folder,
+    report_worker_error, run_copy,
+)
 
-cs_filesystem = reload(cs_filesystem)
+add_snippets_path()
+try:
+    import tracking
+except ImportError as error:
+    raise SystemExit(f"Could not load tracking from the Assets share: {error}") from error
 
 
 def script_run(old_job_bag: Path, new_job_bag: Path, viewlist_path: Path) -> None:
@@ -224,83 +220,75 @@ def script_run(old_job_bag: Path, new_job_bag: Path, viewlist_path: Path) -> Non
     global avr3
     global avr1
 
+    new_job_views = archive_views(viewlist_path) if any((ren_mas, dp, ccm, com, ren_pas, view)) else {}
     Internal_Review_folders = Path(new_job_bag / "Management" / "Internal_Review").glob("*")
-    folder_numbers = []
-    for folder in Internal_Review_folders:
-        folder_numbers.append(folder.name.split("_")[0].zfill(3))
-    
-    max_folder_num = max(folder_numbers)
-    log_folder_num = str(int(max_folder_num) + 1).zfill(3)
+    folder_numbers = (folder.name.partition("_")[0] for folder in Internal_Review_folders if folder.is_dir())
+    log_folder_num = str(max((int(number) for number in folder_numbers if number.isdecimal()), default=0) + 1).zfill(3)
     log_folder_name = log_folder_num + "_Archive_Retrieval_Log_{}".format(time.strftime("%d%m%y"))
 
     log_file = Path(new_job_bag / "Management" / "Internal_Review" / log_folder_name / "##_Archive_Retrieval_Log_{}.txt".format(time.strftime("%d%m%y")))
-    if not log_file.exists():
-        log_file.parent.mkdir(exist_ok=True, parents=True)
+    log_file.parent.mkdir(parents=True)
+    with log_file.open('w', encoding='utf-8') as f:
+        f.write("******Archive Retrieval - {}******\n".format(time.strftime("%d/%m/%y")))
+        f.write(f"New Job - {new_job_name}\n")
+        f.write(f"Old Job - {old_job_name}\n")
+
+        if avr3:
+            f.write(f"AVR3s\n")
     
-    f =  log_file.open('w')
-    f.write("******Archive Retrieval - {}******\n".format(time.strftime("%d/%m/%y")))
-    f.write(f"New Job - {new_job_name}\n")
-    f.write(f"Old Job - {old_job_name}\n")
+        if avr1:
+            f.write(f"AVR1s\n")
 
-    if avr3:
-        f.write(f"AVR3s\n")
-    
-    if avr1:
-        f.write(f"AVR1s\n")
+        f.write("\n")
 
-    f.write("\n")
+        if tex_map or xref:
+            f.write("****************************************\n")
+            f.write("PROJECT RETRIEVALS\n")
+            f.write("****************************************\n")
 
-    if tex_map or xref:
-        f.write("****************************************\n")
-        f.write("PROJECT RETRIEVALS\n")
-        f.write("****************************************\n")
+            if tex_map:
+                texture_maps(old_job_bag, new_job_bag, f)
 
-        if tex_map:
-            texture_maps(old_job_bag, new_job_bag, f)
+            if xref:
+                xrefs(old_job_bag, new_job_bag, f)
 
-        if xref:
-            xrefs(old_job_bag, new_job_bag, f)
-
-    f.write("\n")
+        f.write("\n")
 
     
-    new_job_views = cs_filesystem.all_dplates_int_ext(viewlist_path)
 
-    iterations = 0
-    if ren_mas or dp or ccm or com or ren_pas or view:
-        f.write("****************************************\n")
-        f.write("VIEW SPECIFIC RETRIEVALS\n")
-        f.write("****************************************\n")
+        iterations = 0
+        if ren_mas or dp or ccm or com or ren_pas or view:
+            f.write("****************************************\n")
+            f.write("VIEW SPECIFIC RETRIEVALS\n")
+            f.write("****************************************\n")
 
-        for dplate, int_ext in new_job_views.items():
-            render_or_wireline = cs_filesystem.check_render_or_wireline(viewlist_path, dplate)
+            for dplate, (internal, external, render_or_wireline) in new_job_views.items():
 
-            if (render_or_wireline == "render" and avr3 == True) or (render_or_wireline == "wireline" and avr1 == True):
-                f.write(f"*****Int-{int_ext[0]}, Ext-{int_ext[1]}, Dplate-{dplate} - {render_or_wireline.capitalize()}*****\n")
+                if (render_or_wireline == "render" and avr3 == True) or (render_or_wireline == "wireline" and avr1 == True):
+                    f.write(f"*****Int-{internal}, Ext-{external}, Dplate-{dplate} - {render_or_wireline.capitalize()}*****\n")
 
-                if ren_mas:
-                    render_masks(old_job_bag, new_job_bag, dplate, f)
+                    if ren_mas:
+                        render_masks(old_job_bag, new_job_bag, dplate, f)
 
-                if dp:
-                    dplates(old_job_bag, new_job_bag, dplate, f)
+                    if dp:
+                        dplates(old_job_bag, new_job_bag, dplate, f)
 
-                if ccm:
-                    ccm_files(old_job_bag, new_job_bag, dplate, f)
+                    if ccm:
+                        ccm_files(old_job_bag, new_job_bag, dplate, f)
 
-                if com:
-                    comp_files(old_job_bag, new_job_bag, dplate, f)
+                    if com:
+                        comp_files(old_job_bag, new_job_bag, dplate, f)
 
-                if ren_pas:
-                    render_passes(old_job_bag, new_job_bag, dplate, f)
+                    if ren_pas:
+                        render_passes(old_job_bag, new_job_bag, dplate, f)
 
-                if view:
-                    views(old_job_bag, new_job_bag, dplate, f)
+                    if view:
+                        views(old_job_bag, new_job_bag, dplate, f)
 
-                f.write("****************************************\n\n")
+                    f.write("****************************************\n\n")
 
-                iterations += 1
+                    iterations += 1
 
-    f.close()
 
     tracking.update_Gsheet_Cell('Archive Retriever', iterations)
 
@@ -323,7 +311,7 @@ def texture_maps(old_job_bag: Path, new_job_bag: Path, log_file: typing.TextIO) 
         copy_command = f"xcopy \"{texture_map_filepath_old}\" \"{texture_map_filepath_new}\\Maps\" /E /I"
 
         try:
-            os.system(copy_command)
+            run_copy(copy_command)
 
             log_file.write("SUCCESS - Textures Maps Folder\n")
             
@@ -331,7 +319,8 @@ def texture_maps(old_job_bag: Path, new_job_bag: Path, log_file: typing.TextIO) 
             # file_copy_window.write_event_value('Progress', progress)
             # file_copy_window.write_event_value('Complete', "Folder copying completed.")
             
-        except:
+        except Exception as error:
+            log_file.write(f"DETAIL - {error}\n")
             log_file.write("FAIL - Textures Maps Folder\n")
 
             # file_copy_window.write_event_value('Error', "Error when trying to copy folder.")
@@ -346,15 +335,11 @@ def xrefs(old_job_bag: Path, new_job_bag: Path, log_file: typing.TextIO) -> None
     xref_filepath_old = old_job_bag / "Data" / "Scenes" / "Lighting"
     xref_filepath_new = new_job_bag / "Data" / "Scenes" / "Lighting"
 
-    for item in xref_filepath_old.glob("X*"):
-        xref_folder = item
-
-    try:
-        max_files = xref_folder.glob("*.max")
-        max_files_readable = [i for i in max_files]
-    except:
+    xref_folder = next(reversed(sorted(path for path in xref_filepath_old.glob("X*") if path.is_dir())), None)
+    if xref_folder is None:
         log_file.write("FAIL - XREFS folder not found\n")
-        sys.exit(0)
+        raise FileNotFoundError(f"Xrefs folder not found under {xref_filepath_old}.")
+    max_files_readable = list(xref_folder.glob("*.max"))
 
     current_datetime = time.strftime("%d%m%y")
     ss_inner_folder_name = "01_" + current_datetime + "_from-old-job"
@@ -363,13 +348,13 @@ def xrefs(old_job_bag: Path, new_job_bag: Path, log_file: typing.TextIO) -> None
     if ss_folder.exists():
         log_file.write("FAIL - 3DSMax Xrefs SS folder in new job bag already exists\n")
     else:
-        set_up_folder_command = f"mkdir {ss_folder}"
 
         try:
             file_copy_window['-CURRENT-'].update(f"Creating SS folder")
-            os.system(set_up_folder_command)
+            ss_folder.mkdir(parents=True, exist_ok=True)
             log_file.write("SUCCESS - 3DSMax Xrefs SS folder in new job bag created\n")
-        except:
+        except Exception as error:
+            log_file.write(f"DETAIL - {error}\n")
             log_file.write("FAIL - 3DSMax Xrefs SS folder in new job bag couldn't be created\n")
             
             # tracking.update_Gsheet_Cell('Archive Retriever', iterations)
@@ -387,10 +372,7 @@ def xrefs(old_job_bag: Path, new_job_bag: Path, log_file: typing.TextIO) -> None
 
             max_file = max_files_readable[i]
 
-            new_path_parts = list(new_job_bag.parts)
-            new_job_name = new_path_parts[1]
-            new_job_name_separated = new_job_name.split("_")
-            new_job_num = new_job_name_separated[0]
+            new_job_num = new_job_bag.name.split("_", 1)[0]
             
             max_file_name_separated = max_file.name.split("_")
 
@@ -409,9 +391,10 @@ def xrefs(old_job_bag: Path, new_job_bag: Path, log_file: typing.TextIO) -> None
 
             try:
                 file_copy_window['-CURRENT-'].update(f"Copying {max_file.name} to SS folder")
-                os.system(copy_command_old)
+                run_copy(copy_command_old)
                 log_file.write(f"SUCCESS - {max_file.name} copied to SS folder\n")
-            except:
+            except Exception as error:
+                log_file.write(f"DETAIL - {error}\n")
                 log_file.write(f"FAIL - {max_file.name} not copied to SS folder\n")
 
                 # tracking.update_Gsheet_Cell('Archive Retriever', iterations)
@@ -423,8 +406,9 @@ def xrefs(old_job_bag: Path, new_job_bag: Path, log_file: typing.TextIO) -> None
 
             try:
                 file_copy_window['-CURRENT-'].update(f"Copying {max_file.name} to XREFS folder")
-                os.system(copy_command_new)
-            except:
+                run_copy(copy_command_new)
+            except Exception as error:
+                log_file.write(f"DETAIL - {error}\n")
                 log_file.write(f"FAIL - {max_file.name} not copied to XREFS folder\n")
 
                 # tracking.update_Gsheet_Cell('Archive Retriever', iterations)
@@ -436,7 +420,8 @@ def xrefs(old_job_bag: Path, new_job_bag: Path, log_file: typing.TextIO) -> None
 
             try:
                 os.rename(original_name, new_file)
-            except:
+            except Exception as error:
+                log_file.write(f"DETAIL - {error}\n")
                 log_file.write(f"FAIL - {max_file.name} could not be renamed to {new_file.name}\n")
 
                 # tracking.update_Gsheet_Cell('Archive Retriever', iterations)
@@ -460,10 +445,7 @@ def render_masks(old_job_bag: Path, new_job_bag: Path, dplate: str, log_file: ty
     render_mask_filepath_old = old_job_bag / "Data" / "Images" / "Textures" / "Render_Masks"
     render_mask_filepath_new = new_job_bag / "Data" / "Images" / "Textures" / "Render_Masks"
 
-    new_path_parts = list(new_job_bag.parts)
-    new_job_name = new_path_parts[1]
-    new_job_name_separated = new_job_name.split("_")
-    new_job_num = new_job_name_separated[0]
+    new_job_num = new_job_bag.name.split("_", 1)[0]
     
     old_files = render_mask_filepath_old.glob(f"*{dplate}*")
     old_files_readable = [i for i in old_files]
@@ -471,11 +453,11 @@ def render_masks(old_job_bag: Path, new_job_bag: Path, dplate: str, log_file: ty
     # iterations = 0
     
     if not render_mask_filepath_new.exists():
-        folder_create_command = f"mkdir {render_mask_filepath_new}"
 
         try:
-            os.system(folder_create_command)
-        except:
+            render_mask_filepath_new.mkdir(parents=True, exist_ok=True)
+        except Exception as error:
+            log_file.write(f"DETAIL - {error}\n")
             log_file.write(f"FAIL - Render Mask folder could not be created\n")
             
             sys.exit(0)
@@ -504,8 +486,9 @@ def render_masks(old_job_bag: Path, new_job_bag: Path, dplate: str, log_file: ty
 
                     try:
                         file_copy_window['-CURRENT-'].update(f"Copying {old_file.name}")
-                        os.system(copy_command)
-                    except:
+                        run_copy(copy_command)
+                    except Exception as error:
+                        log_file.write(f"DETAIL - {error}\n")
                         log_file.write(f"FAIL - Render Mask {old_file.name} could not be copied\n")
 
                         # tracking.update_Gsheet_Cell('Archive Retriever', iterations)
@@ -517,7 +500,8 @@ def render_masks(old_job_bag: Path, new_job_bag: Path, dplate: str, log_file: ty
                     
                     try:
                         os.rename(original_name, new_file)
-                    except:
+                    except Exception as error:
+                        log_file.write(f"DETAIL - {error}\n")
                         log_file.write(f"FAIL - Render Mask {old_file.name} could not be renamed to {new_file.name}\n")
 
                         # tracking.update_Gsheet_Cell('Archive Retriever', iterations)
@@ -541,10 +525,7 @@ def dplates(old_job_bag: Path, new_job_bag: Path, dplate: str, log_file: typing.
     dplates_filepath_old = old_job_bag / "Data" / "Images" / "Photography" / "Dplates"
     dplates_filepath_new = new_job_bag / "Data" / "Images" / "Photography" / "Dplates"
 
-    new_path_parts = list(new_job_bag.parts)
-    new_job_name = new_path_parts[1]
-    new_job_name_separated = new_job_name.split("_")
-    new_job_num = new_job_name_separated[0]
+    new_job_num = new_job_bag.name.split("_", 1)[0]
 
     old_dplates = dplates_filepath_old.glob(f"*{dplate}*")
     old_dplates_readable = [i for i in old_dplates]
@@ -552,11 +533,11 @@ def dplates(old_job_bag: Path, new_job_bag: Path, dplate: str, log_file: typing.
     # iterations = 0
 
     if not dplates_filepath_new.exists():
-        folder_create_command = f"mkdir {dplates_filepath_new}"
 
         try:
-            os.system(folder_create_command)
-        except:
+            dplates_filepath_new.mkdir(parents=True, exist_ok=True)
+        except Exception as error:
+            log_file.write(f"DETAIL - {error}\n")
             log_file.write(f"FAIL - Dplates folder could not be created\n")
             
             sys.exit(0)
@@ -571,22 +552,23 @@ def dplates(old_job_bag: Path, new_job_bag: Path, dplate: str, log_file: typing.
 
             if old_dplate.name == dplate:
             
-                for item in old_dplate.glob("*CP"):
-                    old_dplate_cp = item
+                old_dplate_cp = next(reversed(sorted(path for path in old_dplate.glob("*CP") if path.is_dir())), None)
 
                 if Path(dplates_filepath_new / old_dplate.name).exists():
                     log_file.write(f"FAIL - {old_dplate.name} folder already exists in Dplates folder\n")
                     break
                 
-                copy_command_dplate = f"robocopy \"{old_dplate}\" \"{dplates_filepath_new / old_dplate.name}\" /XD"              # XD switch excludes folders when copying
-                copy_command_cp = f"robocopy \"{old_dplate_cp}\" \"{dplates_filepath_new / old_dplate.name / old_dplate_cp.name}\""
+                copy_command_dplate = f"robocopy \"{old_dplate}\" \"{dplates_filepath_new / old_dplate.name}\""  # robocopy is non-recursive by default
+                if old_dplate_cp is not None:
+                    copy_command_cp = f"robocopy \"{old_dplate_cp}\" \"{dplates_filepath_new / old_dplate.name / old_dplate_cp.name}\""
 
                 
                 try:
                     file_copy_window['-CURRENT-'].update(f"Copying {old_dplate.name} folder")
-                    os.system(copy_command_dplate)
+                    run_copy(copy_command_dplate)
                     log_file.write(f"SUCCESS - Dplate {old_dplate.name} folder copied\n")
-                except:
+                except Exception as error:
+                    log_file.write(f"DETAIL - {error}\n")
                     log_file.write(f"FAIL - Dplate {old_dplate.name} could not be copied\n")
                         
                     # tracking.update_Gsheet_Cell('Archive Retriever', iterations)
@@ -594,11 +576,16 @@ def dplates(old_job_bag: Path, new_job_bag: Path, dplate: str, log_file: typing.
 
                     sys.exit(0)
 
+                if old_dplate_cp is None:
+                    log_file.write(f"FAIL - No CP folder found under {old_dplate.name}\n")
+                    continue
+
                 try:
                     file_copy_window['-CURRENT-'].update(f"Copying {old_dplate_cp.name} folder into {old_dplate.name} folder")
-                    os.system(copy_command_cp)
+                    run_copy(copy_command_cp)
                     log_file.write(f"SUCCESS - Dplate {old_dplate_cp.name} folder copied into {old_dplate.name} folder\n")
-                except:
+                except Exception as error:
+                    log_file.write(f"DETAIL - {error}\n")
                     log_file.write(f"FAIL - Dplate {old_dplate_cp.name} could not be copied\n")
                     
                     # tracking.update_Gsheet_Cell('Archive Retriever', iterations)
@@ -620,10 +607,7 @@ def ccm_files(old_job_bag: Path, new_job_bag: Path, dplate: str, log_file: typin
     ccm_filepath_old = old_job_bag / "Data" / "Scenes" / "Technical" / "CCM" / "01_Non_Curvature_Corrected"
     ccm_filepath_new = new_job_bag / "Data" / "Scenes" / "Technical" / "CCM" / "01_Non_Curvature_Corrected"
 
-    new_path_parts = list(new_job_bag.parts)
-    new_job_name = new_path_parts[1]
-    new_job_name_separated = new_job_name.split("_")
-    new_job_num = new_job_name_separated[0]
+    new_job_num = new_job_bag.name.split("_", 1)[0]
     
     old_ccms = ccm_filepath_old.glob(f"*{dplate}*.max")
     old_ccms_readable = [i for i in old_ccms]
@@ -637,21 +621,21 @@ def ccm_files(old_job_bag: Path, new_job_bag: Path, dplate: str, log_file: typin
     # iterations = 0
 
     if not ccm_filepath_new.exists():
-        folder_create_command = f"mkdir {ccm_filepath_new}"
 
         try:
-            os.system(folder_create_command)
-        except:
+            ccm_filepath_new.mkdir(parents=True, exist_ok=True)
+        except Exception as error:
+            log_file.write(f"DETAIL - {error}\n")
             log_file.write(f"FAIL - {ccm_filepath_new.name} folder could not be created\n")
             
             sys.exit(0)
 
     if not ccm_filepath_new_alt.exists():
-        folder_create_command = f"mkdir {ccm_filepath_new_alt}"
 
         try:
-            os.system(folder_create_command)
-        except:
+            ccm_filepath_new_alt.mkdir(parents=True, exist_ok=True)
+        except Exception as error:
+            log_file.write(f"DETAIL - {error}\n")
             log_file.write(f"FAIL - {ccm_filepath_new_alt.name} folder could not be created\n")
             
             sys.exit(0)
@@ -677,9 +661,10 @@ def ccm_files(old_job_bag: Path, new_job_bag: Path, dplate: str, log_file: typin
 
                     try:
                         file_copy_window['-CURRENT-'].update(f"Copying {old_ccm.name}")
-                        os.system(copy_command)
+                        run_copy(copy_command)
                         log_file.write(f"SUCCESS - CCM {old_ccm.name} copied\n")
-                    except:
+                    except Exception as error:
+                        log_file.write(f"DETAIL - {error}\n")
                         log_file.write(f"FAIL - CCM {old_ccm.name} could not be copied\n")
 
                         # tracking.update_Gsheet_Cell('Archive Retriever', iterations)
@@ -712,9 +697,10 @@ def ccm_files(old_job_bag: Path, new_job_bag: Path, dplate: str, log_file: typin
                     copy_command_alt = f"copy \"{old_ccm_alt}\" \"{ccm_filepath_new_alt}\""
 
                     try:
-                        os.system(copy_command_alt)
+                        run_copy(copy_command_alt)
                         log_file.write(f"SUCCESS - CCM {old_ccm_alt.name} copied\n")
-                    except:
+                    except Exception as error:
+                        log_file.write(f"DETAIL - {error}\n")
                         log_file.write(f"FAIL - CCM {old_ccm_alt.name} could not be copied\n")
                         
                         # tracking.update_Gsheet_Cell('Archive Retriever', iterations)
@@ -738,10 +724,7 @@ def comp_files(old_job_bag: Path, new_job_bag: Path, dplate: str, log_file: typi
     comp_filepath_old = old_job_bag / "Data" / "Compositing" / "Comps" / "02_Main_Views"
     comp_filepath_new = new_job_bag / "Data" / "Compositing" / "Comps" / "02_Main_Views"
 
-    new_path_parts = list(new_job_bag.parts)
-    new_job_name = new_path_parts[1]
-    new_job_name_separated = new_job_name.split("_")
-    new_job_num = new_job_name_separated[0]
+    new_job_num = new_job_bag.name.split("_", 1)[0]
 
     outer_comp_folders = comp_filepath_old.glob(f"*{dplate}*")
     outer_comp_folders_readable = [i for i in outer_comp_folders]
@@ -767,12 +750,13 @@ def comp_files(old_job_bag: Path, new_job_bag: Path, dplate: str, log_file: typi
                     if new_folder_ss.exists() and new_folder_wip.exists():
                         log_file.write("FAIL - PSD Comp SS and WIP folders already exist\n")
                     else:
-                        set_up_folders_command = f"mkdir {new_folder_ss} {new_folder_wip}"
 
                         try:
-                            os.system(set_up_folders_command)
+                            new_folder_ss.mkdir(parents=True, exist_ok=True)
+                            new_folder_wip.mkdir(parents=True, exist_ok=True)
                             log_file.write("SUCCESS - PSD Comp SS and WIP folders created\n")
-                        except:
+                        except Exception as error:
+                            log_file.write(f"DETAIL - {error}\n")
                             log_file.write("FAIL - PSD Comp SS and WIP folders could not be created\n")
 
                             # tracking.update_Gsheet_Cell('Archive Retriever', iterations)
@@ -815,9 +799,10 @@ def comp_files(old_job_bag: Path, new_job_bag: Path, dplate: str, log_file: typi
                         copy_command_old_file = f"copy \"{latest_file}\" \"{new_folder_ss}\""
                         try:
                             file_copy_window['-CURRENT-'].update(f"Copying {latest_file.name} to {new_folder_ss.name}")
-                            os.system(copy_command_old_file)
+                            run_copy(copy_command_old_file)
                             log_file.write(f"SUCCESS - PSD Comp {latest_file.name} copied to {new_folder_ss.name}\n")
-                        except:
+                        except Exception as error:
+                            log_file.write(f"DETAIL - {error}\n")
                             log_file.write(f"FAIL - PSD Comp {latest_file.name} could not be copied to {new_folder_ss.name}\n")
 
                             # tracking.update_Gsheet_Cell('Archive Retriever', iterations)
@@ -828,8 +813,9 @@ def comp_files(old_job_bag: Path, new_job_bag: Path, dplate: str, log_file: typi
                         copy_command_new_file = f"copy \"{new_folder_ss / latest_file.name}\" \"{comp_filepath_new / comp_folder.name}\""
                         try:
                             file_copy_window['-CURRENT-'].update(f"Copying {latest_file.name} to {comp_folder.name}")
-                            os.system(copy_command_new_file)
-                        except:
+                            run_copy(copy_command_new_file)
+                        except Exception as error:
+                            log_file.write(f"DETAIL - {error}\n")
                             log_file.write(f"FAIL - PSD Comp {latest_file.name} could not be copied to {comp_folder.name}\n")
 
                             # tracking.update_Gsheet_Cell('Archive Retriever', iterations)
@@ -841,7 +827,8 @@ def comp_files(old_job_bag: Path, new_job_bag: Path, dplate: str, log_file: typi
 
                         try:
                             os.rename(original_name, new_file)
-                        except:
+                        except Exception as error:
+                            log_file.write(f"DETAIL - {error}\n")
                             log_file.write(f"FAIL - PSD Comp {latest_file.name} could not be renamed to {new_file.name}\n")
                                 
                             # tracking.update_Gsheet_Cell('Archive Retriever', iterations)
@@ -878,9 +865,10 @@ def comp_files(old_job_bag: Path, new_job_bag: Path, dplate: str, log_file: typi
                                 copy_command_old_file = f"copy \"{latest_file}\" \"{new_folder_ss}\""
                                 try:
                                     file_copy_window['-CURRENT-'].update(f"Copying {latest_file.name} to {new_folder_ss.name}")
-                                    os.system(copy_command_old_file)
+                                    run_copy(copy_command_old_file)
                                     log_file.write(f"SUCCESS - PSD Comp {latest_file.name} copied to {new_folder_ss.name}\n")
-                                except:
+                                except Exception as error:
+                                    log_file.write(f"DETAIL - {error}\n")
                                     log_file.write(f"FAIL - PSD Comp {latest_file.name} could not be copied to {new_folder_ss.name}\n")
 
                                     # tracking.update_Gsheet_Cell('Archive Retriever', iterations)
@@ -891,8 +879,9 @@ def comp_files(old_job_bag: Path, new_job_bag: Path, dplate: str, log_file: typi
                                 copy_command_new_file = f"copy \"{new_folder_ss / latest_file.name}\" \"{comp_filepath_new / comp_folder.name}\""
                                 try:
                                     file_copy_window['-CURRENT-'].update(f"Copying {latest_file.name} to {comp_folder.name}")
-                                    os.system(copy_command_new_file)
-                                except:
+                                    run_copy(copy_command_new_file)
+                                except Exception as error:
+                                    log_file.write(f"DETAIL - {error}\n")
                                     log_file.write(f"FAIL - PSD Comp {latest_file.name} could not be copied to {comp_folder.name}\n")
 
                                     # tracking.update_Gsheet_Cell('Archive Retriever', iterations)
@@ -904,7 +893,8 @@ def comp_files(old_job_bag: Path, new_job_bag: Path, dplate: str, log_file: typi
 
                                 try:
                                     os.rename(original_name, new_file)
-                                except:
+                                except Exception as error:
+                                    log_file.write(f"DETAIL - {error}\n")
                                     log_file.write(f"FAIL - PSD Comp {latest_file.name} could not be renamed to {new_file.name}\n")
                                         
                                     # tracking.update_Gsheet_Cell('Archive Retriever', iterations)
@@ -934,10 +924,7 @@ def render_passes(old_job_bag: Path, new_job_bag: Path, dplate: str, log_file: t
     render_pass_filepath_old = old_job_bag / "Data" / "Compositing" / "Renders" / "02_Main_Views"
     render_pass_filepath_new = new_job_bag / "Data" / "Compositing" / "Renders" / "02_Main_Views"
 
-    new_path_parts = list(new_job_bag.parts)
-    new_job_name = new_path_parts[1]
-    new_job_name_separated = new_job_name.split("_")
-    new_job_num = new_job_name_separated[0]
+    new_job_num = new_job_bag.name.split("_", 1)[0]
 
     old_render_passes = render_pass_filepath_old.glob(f"*{dplate}*")
     old_render_passes_readable = [i for i in old_render_passes]
@@ -963,12 +950,12 @@ def render_passes(old_job_bag: Path, new_job_bag: Path, dplate: str, log_file: t
                         log_file.write(f"FAIL - Render Pass \'Latest\' folder already exists in {render_pass.name} folder\n")
                         break
                     else:
-                        set_up_folder_command = f"mkdir {new_folder_latest}"
 
                         try:
-                            os.system(set_up_folder_command)
+                            new_folder_latest.mkdir(parents=True, exist_ok=True)
                             log_file.write(f"SUCCESS - Render Pass \'Latest\' folder created\n")
-                        except:
+                        except Exception as error:
+                            log_file.write(f"DETAIL - {error}\n")
                             log_file.write(f"FAIL - Render Pass \'Latest\' folder could not be created\n")
 
                             # tracking.update_Gsheet_Cell('Archive Retriever', iterations)
@@ -988,8 +975,9 @@ def render_passes(old_job_bag: Path, new_job_bag: Path, dplate: str, log_file: t
 
                     try:
                         file_copy_window['-CURRENT-'].update(f"Copying {latest_folder.name} folder for {render_pass.name}")
-                        os.system(copy_command)
-                    except:
+                        run_copy(copy_command)
+                    except Exception as error:
+                        log_file.write(f"DETAIL - {error}\n")
                         log_file.write(f"FAIL - Render Pass \'Latest\' folder could not be copied\n")
 
                         # tracking.update_Gsheet_Cell('Archive Retriever', iterations)
@@ -1007,7 +995,8 @@ def render_passes(old_job_bag: Path, new_job_bag: Path, dplate: str, log_file: t
 
                         try:
                             os.rename(item, new_file)
-                        except:
+                        except Exception as error:
+                            log_file.write(f"DETAIL - {error}\n")
                             log_file.write(f"FAIL - Render Pass {item.name} could not be renamed to {new_file.name}\n")
 
                             # tracking.update_Gsheet_Cell('Archive Retriever', iterations)
@@ -1031,10 +1020,7 @@ def views(old_job_bag: Path, new_job_bag: Path, dplate: str, log_file: typing.Te
     view_filepath_old = old_job_bag / "Data" / "Scenes" / "Lighting"
     view_filepath_new = new_job_bag / "Data" / "Scenes" / "Lighting"
 
-    new_path_parts = list(new_job_bag.parts)
-    new_job_name = new_path_parts[1]
-    new_job_name_separated = new_job_name.split("_")
-    new_job_num = new_job_name_separated[0]
+    new_job_num = new_job_bag.name.split("_", 1)[0]
 
     old_view_folders = view_filepath_old.glob(f"*{dplate}*")
     old_view_folders_readable = [i for i in old_view_folders]
@@ -1060,12 +1046,13 @@ def views(old_job_bag: Path, new_job_bag: Path, dplate: str, log_file: typing.Te
                     if new_folder_ss.exists() and new_folder_wip.exists():
                         log_file.write("FAIL - 3DSMax View SS and WIP folders already exist\n")
                     else:
-                        set_up_folders_command = f"mkdir {new_folder_ss} {new_folder_wip}"
 
                         try:
-                            os.system(set_up_folders_command)
+                            new_folder_ss.mkdir(parents=True, exist_ok=True)
+                            new_folder_wip.mkdir(parents=True, exist_ok=True)
                             log_file.write(f"SUCCESS - 3DSMax View SS and WIP folders created\n")
-                        except:
+                        except Exception as error:
+                            log_file.write(f"DETAIL - {error}\n")
                             log_file.write(f"FAIL - 3DSMax View SS and WIP folders could not be created\n")
 
                             # tracking.update_Gsheet_Cell('Archive Retriever', iterations)
@@ -1099,9 +1086,10 @@ def views(old_job_bag: Path, new_job_bag: Path, dplate: str, log_file: typing.Te
                         copy_command_old_file = f"copy \"{latest_file}\" \"{new_folder_ss}\""
                         try:
                             file_copy_window['-CURRENT-'].update(f"Copying {latest_file.name} to {new_folder_ss.name}")
-                            os.system(copy_command_old_file)
+                            run_copy(copy_command_old_file)
                             log_file.write(f"SUCCESS - 3DSMax View {latest_file.name} copied to {new_folder_ss.name}\n")
-                        except:
+                        except Exception as error:
+                            log_file.write(f"DETAIL - {error}\n")
                             log_file.write(f"FAIL - 3DSMax View {latest_file.name} could not be copied to {new_folder_ss.name}\n")
 
                             # tracking.update_Gsheet_Cell('Archive Retriever', iterations)
@@ -1116,8 +1104,9 @@ def views(old_job_bag: Path, new_job_bag: Path, dplate: str, log_file: typing.Te
                         copy_command_new_file = f"copy \"{latest_file}\" \"{view_filepath_new / view_folder.name}\""
                         try:
                             file_copy_window['-CURRENT-'].update(f"Copying {latest_file.name} to {view_folder.name}")
-                            os.system(copy_command_new_file)
-                        except:
+                            run_copy(copy_command_new_file)
+                        except Exception as error:
+                            log_file.write(f"DETAIL - {error}\n")
                             log_file.write(f"FAIL - 3DSMax View {latest_file.name} could not be copied to {view_folder.name}\n")
 
                             # tracking.update_Gsheet_Cell('Archive Retriever', iterations)
@@ -1129,7 +1118,8 @@ def views(old_job_bag: Path, new_job_bag: Path, dplate: str, log_file: typing.Te
 
                         try:
                             os.rename(original_name, new_file)
-                        except:
+                        except Exception as error:
+                            log_file.write(f"DETAIL - {error}\n")
                             log_file.write(f"FAIL - 3DSMax View {latest_file.name} could not be renamed to {new_file.name}\n")
 
                             # tracking.update_Gsheet_Cell('Archive Retriever', iterations)
@@ -1188,24 +1178,25 @@ while True:
     if main_event == ui.WINDOW_CLOSED:
         break
     if main_event == 'Find old job bag':
-        old_job_num = main_values[1]
-
-        is_job_closed = True
-        filepath = cs_filesystem.job_bag_filepath(int(old_job_num), "old")
-        if filepath is None:
-            is_job_closed = False
-            filepath = cs_filesystem.job_bag_filepath(int(old_job_num), "new")
-        main_window['-OLD-'].update(str(filepath))
+        try:
+            filepath = old_job_folder(main_values[1])
+        except (OSError, ValueError) as error:
+            main_window['-OLD-'].update("")
+            ui.popup(str(error))
+        else:
+            main_window['-OLD-'].update(str(filepath))
 
     if main_event == 'Find new job bag':
-        new_job_num = main_values[0]
-        filepath = cs_filesystem.job_bag_filepath(int(new_job_num), "new")
-        viewlist_path = cs_filesystem.latest_viewlist(int(new_job_num))
-        main_window['-NEW-'].update(str(filepath))
-        if viewlist_path is None:
-            main_window['-VIEWLIST-'].update(str(viewlist_path))
+        try:
+            filepath = job_folder(main_values[0])
+            viewlist_path = latest_viewlist(filepath)
+        except (OSError, ValueError) as error:
+            main_window['-NEW-'].update("")
+            main_window['-VIEWLIST-'].update("")
+            ui.popup(str(error))
         else:
-            main_window['-VIEWLIST-'].update(str(viewlist_path.name))
+            main_window['-NEW-'].update(str(filepath))
+            main_window['-VIEWLIST-'].update(viewlist_path.name)
 
     if main_values['-MAP-'] == True:
         tex_map = True
@@ -1259,26 +1250,24 @@ while True:
     
 
     if main_event == 'Copy':
-        if main_values['-OLD-'] == '' or main_values['-NEW-'] == '' or main_values['-VIEWLIST-'] == '':
+        if not (main_values['-OLD-'] and main_values['-NEW-'] and main_values['-VIEWLIST-']):
+            ui.popup("Find both job folders and the new job's Excel viewlist first.")
             continue
-
-        if main_values['-AVR3-'] == False and main_values['-AVR1-'] == False:
+        if not (avr3 or avr1):
+            ui.popup("Select AVR3, AVR1, or both.")
             continue
-
         new_job_bag_obj = Path(main_values['-NEW-'])
         old_job_bag_obj = Path(main_values['-OLD-'])
-        new_job_bag_separated = str(new_job_bag_obj).split("\\")
-        old_job_bag_separated = str(old_job_bag_obj).split("\\")
-
-        new_job_name = new_job_bag_separated[1]
-
-        if is_job_closed == True:
-            old_job_name = old_job_bag_separated[2]
-        else:
-            old_job_name = old_job_bag_separated[1]
-
-        new_job_num = main_values[0]
-        viewlist_path = cs_filesystem.latest_viewlist(int(new_job_num))
+        try:
+            if old_job_bag_obj.samefile(new_job_bag_obj):
+                raise ValueError("Choose different old and new job folders.")
+            if not viewlist_path.is_file():
+                raise FileNotFoundError(f"Viewlist is no longer accessible: {viewlist_path}")
+        except (OSError, ValueError) as error:
+            ui.popup(str(error))
+            continue
+        new_job_name = new_job_bag_obj.name
+        old_job_name = old_job_bag_obj.name
 
         # Define the file copy layout
         file_copy_layout = [
@@ -1290,10 +1279,10 @@ while True:
 
         # Create the file copy window
         file_copy_window = ui.Window("File Copy", file_copy_layout, font=('Arial', 12, 'bold'))
-        running, ending = True, False
+        running = True
 
         # Start the file copy thread for Internal View No.
-        copy_thread = threading.Thread(target=script_run, args=(old_job_bag_obj, new_job_bag_obj, viewlist_path, ))
+        copy_thread = threading.Thread(target=report_worker_error, args=(file_copy_window, lambda: running, script_run, old_job_bag_obj, new_job_bag_obj, viewlist_path, ))
         copy_thread.start()
 
         state = 0
@@ -1303,32 +1292,28 @@ while True:
             state = (state + 5) % 100
             file_copy_window['-PROGRESS_BAR-'].update(state)
             if file_copy_event == ui.WIN_CLOSED:
-                if running:
-                    running = False
-                    ending = True
-                else:
-                    break
+                running = False
+                copy_thread.join()
+                break
             elif file_copy_event == 'Error':
                 running = False
                 message = file_copy_values[file_copy_event]
                 ui.popup(message)
-                if ending:
-                    break
                 copy_thread.join()  # Wait for the copy thread to finish
                 file_copy_window.close()
                 break
             elif file_copy_event == 'Cancel':
                 running = False
                 ui.popup("File copying cancelled.")
-                if ending:
-                    break
                 copy_thread.join()  # Wait for the copy thread to finish
                 file_copy_window.close()
                 break
             elif file_copy_event == 'Progress':
                 file_copy_window["-PROGRESS_BAR-"].update(file_copy_values[file_copy_event])
             elif file_copy_event == 'Complete':
-                message = file_copy_values[file_copy_event]
-                ui.popup(message)
+                copy_thread.join()
+                running = False
+                ui.popup(file_copy_values[file_copy_event])
                 file_copy_window.close()
+                break
 

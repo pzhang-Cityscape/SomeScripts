@@ -1,4 +1,3 @@
-import glob
 # Tkinter controls for this script's existing window layouts and event handlers.
 from functools import partial as _tk_partial
 from queue import Empty as _TkEmpty, Queue as _TkQueue
@@ -190,21 +189,19 @@ ui = _TkUI
 
 import os
 import sys
-import openpyxl
 import threading
 from pathlib import Path
-from importlib import reload
 
-sys.path.append('L:/16_Scripting/Python/## WIP Scripts (In House)/Rishi_Python_WIP/cs_filesystem')
-sys.path.append('L:/16_Scripting/Python/## WIP Scripts (In House)/Anthony_Python_WIP/Snippets')
+from gui_change_support import (
+    DPLATE_FOLDER, add_snippets_path, job_folder, latest_viewlist, project_for_viewlist,
+    read_viewlist, report_worker_error, run_copy,
+)
+
+add_snippets_path()
 try:
-    import cs_filesystem
     import tracking
-except Exception as error:
-    print(error)
-    sys.exit(1)
-
-cs_filesystem = reload(cs_filesystem)
+except ImportError as error:
+    raise SystemExit(f"Could not load tracking from the Assets share: {error}") from error
 
 # Define the main layout
 main_layout = [
@@ -215,420 +212,116 @@ main_layout = [
 main_window = ui.Window("Dplate Collector/Image Renamer Tool", main_layout, font=('Arial', 12, 'bold'))
 
 
+
 def dplate_collector_ext(viewlist_path, dest_folder):
-    global running
-    global tif
-    global folder
-
-    columns = cs_filesystem.find_dplate_int_ext_columns(viewlist_path)
-
-    wb = openpyxl.load_workbook(viewlist_path)
-
-    sh = wb.active
-
-    last_row = cs_filesystem.viewlist_last_row(viewlist_path)
-
-    # Reads job number from the job bag name
-    viewlist_path_obj = Path(viewlist_path)
-    path_parts = list(viewlist_path_obj.parts)
-    job_name = path_parts[1]
-    job_name_separated = job_name.split("_")
-    job_num = job_name_separated[0]
-
-    for item in glob.glob("N:\\" + str(job_num).strip() + "_*"):
-        filepath1 = item
-
-    filepath_full = filepath1 + "/Data/Images/Photography/Dplates"
-
-    dplate_column = columns["Dplate"]
-    
-    iterations = 0
-
-    # Copies dplate folders to new folder and renames them to external view numbers
-    for i in range(9, last_row+1):
-        progress = (i) / (last_row) * 100
-        file_copy_window['-PROGRESS_BAR-'].update_bar(progress)
-
-        # Check if cancel button is clicked
-        if not running:
-            break
-
-        # File copying completed
-        if i == last_row:
-            file_copy_window.write_event_value('Complete', "File copying completed (External View Numbers)")
-            break
-
-        dplate_cell = sh.cell(row=i, column=dplate_column)
-        
-        if dplate_cell.value is None:
-            continue
-
-        dplate_filepath = filepath_full + "/" + str(dplate_cell.value).strip()
-        dplate_filepath_obj = Path(dplate_filepath)
-        dest_folder_obj = Path(dest_folder)
-        ext_num_folder_obj = dest_folder_obj / "ExternalNums"
-
-        if dplate_filepath_obj.exists():
-            if folder == False:
-                try:
-                    # copy_command = f"robocopy \"{dplate_filepath}\" \"{dest_folder}\" *.jpg *.tif /E/I"       # Copies everything in dplate folders
-                    if tif:
-                        copy_command = f"robocopy \"{dplate_filepath_obj}\" \"{ext_num_folder_obj}\" *.jpg *.jpeg *.tif *.tiff"              # Copies just the jpg and tif files
-                    else:
-                        copy_command = f"robocopy \"{dplate_filepath_obj}\" \"{ext_num_folder_obj}\" *.jpg *.jpeg"              # Copies just the jpg files
-                    os.system(copy_command)
-                except:
-                    file_copy_window.write_event_value('Error', "Error when trying to copy file.")
-                    break
-                
-                ext_num_column = columns["EXTERNAL View No."]
-                ext_num_cell = sh.cell(row=i, column=ext_num_column)
-
-                if ext_num_cell.value is not None:               
-                    try:
-                        for item in ext_num_folder_obj.glob(str(dplate_cell.value).strip()+"*"):
-                            extension = item.suffix
-                            new_filename = str(job_num).strip() + "_" + str(ext_num_cell.value).strip() + "_" + str(dplate_cell.value).strip() + extension
-                            renamed_file_obj = ext_num_folder_obj / new_filename
-                            copyNum = 1
-                            while True:
-                                if renamed_file_obj.exists():
-                                    copyNum += 1
-                                    new_filename = str(job_num).strip() + "_" + str(ext_num_cell.value).strip() + "_" + str(dplate_cell.value).strip() + f"({copyNum})" + extension
-                                    renamed_file_obj = ext_num_folder_obj / new_filename
-                                else:
-                                    break
-                            os.rename(item, renamed_file_obj)
-                    except:
-                        file_copy_window.write_event_value('Error', f"Error when trying to rename file")
-                        break
-
-            else:
-                try:
-                    # copy_command = f"robocopy \"{dplate_filepath}\" \"{dest_folder}\" *.jpg *.tif /E/I"       # Copies everything in dplate folders
-                    if tif:
-                        copy_command = f"robocopy \"{dplate_filepath_obj}\" \"{ext_num_folder_obj / dplate_filepath_obj.name}\" *.jpg *.jpeg *.tif *.tiff"              # Copies just the jpg and tif files
-                    else:
-                        copy_command = f"robocopy \"{dplate_filepath_obj}\" \"{ext_num_folder_obj / dplate_filepath_obj.name}\" *.jpg *.jpeg"              # Copies just the jpg files
-                    os.system(copy_command)
-                except:
-                    file_copy_window.write_event_value('Error', "Error when trying to copy file.")
-                    break
-                
-                ext_num_column = columns["EXTERNAL View No."]
-                ext_num_cell = sh.cell(row=i, column=ext_num_column)
-
-                if ext_num_cell.value is not None:               
-                    try:
-                        ext_num_folder_obj = ext_num_folder_obj / dplate_filepath_obj.name
-                        for item in ext_num_folder_obj.glob(str(dplate_cell.value).strip()+"*"):
-                            extension = item.suffix
-                            new_filename = str(job_num).strip() + "_" + str(ext_num_cell.value).strip() + "_" + str(dplate_cell.value).strip() + extension
-                            renamed_file_obj = ext_num_folder_obj / new_filename
-                            copyNum = 1
-                            while True:
-                                if renamed_file_obj.exists():
-                                    copyNum += 1
-                                    new_filename = str(job_num).strip() + "_" + str(ext_num_cell.value).strip() + "_" + str(dplate_cell.value).strip() + f"({copyNum})" + extension
-                                    renamed_file_obj = ext_num_folder_obj / new_filename
-                                else:
-                                    break
-                            os.rename(item, renamed_file_obj)
-                    except:
-                        file_copy_window.write_event_value('Error', f"Error when trying to rename file")
-                        break
-
-        else:
-            continue
-
-        iterations += 1
-
-    tracking.update_Gsheet_Cell('Dplate Collector/Image Renamer', iterations)
+    collect_dplates(viewlist_path, dest_folder, external=True)
 
 
 def dplate_collector_int(viewlist_path, dest_folder):
-    global running
-    global tif
-    global folder
+    collect_dplates(viewlist_path, dest_folder, external=False)
 
-    columns = cs_filesystem.find_dplate_int_ext_columns(viewlist_path)
-    
-    wb = openpyxl.load_workbook(viewlist_path)
 
-    sh = wb.active
-
-    last_row = cs_filesystem.viewlist_last_row(viewlist_path)
-
-    # Reads job number from the viewlist filename
-    viewlist_path_obj = Path(viewlist_path)
-    path_parts = list(viewlist_path_obj.parts)
-    job_name = path_parts[1]
-    job_name_separated = job_name.split("_")
-    job_num = job_name_separated[0]
-
-    for item in glob.glob("N:\\" + str(job_num).strip() + "_*"):
-        filepath1 = item
-
-    filepath_full = filepath1 + "/Data/Images/Photography/Dplates"
-
-    dplate_column = columns["Dplate"]
-
+def collect_dplates(viewlist_path, dest_folder, *, external):
+    rows = read_viewlist(viewlist_path)
+    job = project_for_viewlist(viewlist_path)
+    job_num = job.name.split("_", 1)[0]
+    label = "External" if external else "Internal"
+    target_root = Path(dest_folder) / f"{label}Nums"
+    patterns = "*.jpg *.jpeg *.tif *.tiff" if tif else "*.jpg *.jpeg"
     iterations = 0
-
-    # Copies dplate folders to new folder and renames them to external view numbers
-    for i in range(9, last_row+1):
-        progress = (i) / (last_row) * 100
-        file_copy_window['-PROGRESS_BAR-'].update_bar(progress)
-
-        # Check if cancel button is clicked
+    for index, row in enumerate(rows, 1):
         if not running:
-            break
-
-        # File copying completed
-        if i == last_row:
-            file_copy_window.write_event_value('Complete', "File copying completed (Internal View Numbers)")
-            break
-
-        dplate_cell = sh.cell(row=i, column=dplate_column)
-        
-        if dplate_cell.value is None:
+            return
+        file_copy_window['-PROGRESS_BAR-'].update_bar(index / len(rows) * 100)
+        if not row.dplate:
             continue
-
-        dplate_filepath = filepath_full + "/" + str(dplate_cell.value).strip()
-        dplate_filepath_obj = Path(dplate_filepath)
-        dest_folder_obj = Path(dest_folder)
-        int_num_folder_obj = dest_folder_obj / "InternalNums"
-
-        if dplate_filepath_obj.exists():
-            if folder == False:
-                try:
-                    # copy_command = f"robocopy \"{dplate_filepath}\" \"{dest_folder}\" *.jpg *.tif /E/I"       # Copies everything in dplate folders
-                    if tif:
-                        copy_command = f"robocopy \"{dplate_filepath_obj}\" \"{int_num_folder_obj}\" *.jpg *.jpeg *.tif *.tiff"              # Copies just the jpg and tif files
-                    else:
-                        copy_command = f"robocopy \"{dplate_filepath_obj}\" \"{int_num_folder_obj}\" *.jpg *.jpeg"              # Copies just the jpg files
-                    os.system(copy_command)
-                except:
-                    file_copy_window.write_event_value('Error', "Error when trying to copy file.")
-                    break
-                
-                int_num_column = columns["INTERNAL View No."]
-                int_num_cell = sh.cell(row=i, column=int_num_column)
-
-                if int_num_cell.value is not None:
-                    try:
-                        for item in int_num_folder_obj.glob(str(dplate_cell.value).strip()+"*"):
-                            extension = item.suffix
-                            new_filename = str(job_num).strip() + "_" + str(int_num_cell.value).strip() + "_" + str(dplate_cell.value).strip() + extension
-                            renamed_file_obj = int_num_folder_obj / new_filename
-                            copyNum = 1
-                            while True:
-                                if renamed_file_obj.exists():
-                                    copyNum += 1
-                                    new_filename = str(job_num).strip() + "_" + str(int_num_cell.value).strip() + "_" + str(dplate_cell.value).strip() + f"({copyNum})" + extension
-                                    renamed_file_obj = int_num_folder_obj / new_filename
-                                else:
-                                    break
-                            os.rename(item, renamed_file_obj)
-                    except:
-                        file_copy_window.write_event_value('Error', f"Error when trying to rename file")
-                        break
-
-            else:
-                try:
-                    # copy_command = f"robocopy \"{dplate_filepath}\" \"{dest_folder}\" *.jpg *.tif /E/I"       # Copies everything in dplate folders
-                    if tif:
-                        copy_command = f"robocopy \"{dplate_filepath_obj}\" \"{int_num_folder_obj / dplate_filepath_obj.name}\" *.jpg *.jpeg *.tif *.tiff"              # Copies just the jpg and tif files
-                    else:
-                        copy_command = f"robocopy \"{dplate_filepath_obj}\" \"{int_num_folder_obj / dplate_filepath_obj.name}\" *.jpg *.jpeg"              # Copies just the jpg files
-                    os.system(copy_command)
-                except:
-                    file_copy_window.write_event_value('Error', "Error when trying to copy file.")
-                    break
-                
-                int_num_column = columns["INTERNAL View No."]
-                int_num_cell = sh.cell(row=i, column=int_num_column)
-
-                if int_num_cell.value is not None:
-                    try:
-                        int_num_folder_obj = int_num_folder_obj / dplate_filepath_obj.name
-                        for item in int_num_folder_obj.glob(str(dplate_cell.value).strip()+"*"):
-                            extension = item.suffix
-                            new_filename = str(job_num).strip() + "_" + str(int_num_cell.value).strip() + "_" + str(dplate_cell.value).strip() + extension
-                            renamed_file_obj = int_num_folder_obj / new_filename
-                            copyNum = 1
-                            while True:
-                                if renamed_file_obj.exists():
-                                    copyNum += 1
-                                    new_filename = str(job_num).strip() + "_" + str(int_num_cell.value).strip() + "_" + str(dplate_cell.value).strip() + f"({copyNum})" + extension
-                                    renamed_file_obj = int_num_folder_obj / new_filename
-                                else:
-                                    break
-                            os.rename(item, renamed_file_obj)
-                    except:
-                        file_copy_window.write_event_value('Error', f"Error when trying to rename file")
-                        break
-
-        else:
+        source = job / DPLATE_FOLDER / row.dplate
+        if not source.is_dir():
             continue
-
+        target = target_root / row.dplate if folder else target_root
+        run_copy(f'robocopy "{source}" "{target}" {patterns}')
+        view = row.external if external else row.internal
+        if view:
+            for path in target.glob(row.dplate + "*"):
+                if path.is_file():
+                    basename = f"{job_num}_{view}_{row.dplate}"
+                    renamed = target / f"{basename}{path.suffix}"
+                    copy_number = 2
+                    while renamed.exists():
+                        renamed = target / f"{basename}({copy_number}){path.suffix}"
+                        copy_number += 1
+                    path.rename(renamed)
         iterations += 1
+    if running:
+        tracking.update_Gsheet_Cell('Dplate Collector/Image Renamer', iterations)
+        file_copy_window.write_event_value('Complete', f"File copying completed ({label} View Numbers)")
 
-    tracking.update_Gsheet_Cell('Dplate Collector/Image Renamer', iterations)
 
 
 def image_rename_int_to_ext(filepath):
-    global running
-
-    filepath_obj = Path(filepath)
-    filepath_int_obj = filepath_obj / "InternalNumbering"
-    filepath_ext_obj = filepath_obj / "ExternalNumbering"
-    
-    files_list = filepath_obj.glob("*.jpg")
-    files_list_readable = [i for i in files_list]
-
-    error_files = []
-
-    iterations = 0
-    
-    for i in range(0, len(files_list_readable)+1):
-        progress = (i) / (len(files_list_readable)) * 100
-        file_copy_window.write_event_value('Progress', progress)
-
-        # Check if cancel button is clicked
-        if not running:
-            break
-
-        # File copying completed
-        if i == len(files_list_readable):
-            file_copy_window.write_event_value('Complete', "File copying completed.")
-            break
-
-        filename_separated = str(files_list_readable[i].name).split("_")
-        job_num = filename_separated[0]
-        int_num = filename_separated[1]
-        dplate_ext_num = cs_filesystem.search_int_give_dplate_ext(int(job_num), int_num)
-
-        if dplate_ext_num is not None:
-            ext_num = dplate_ext_num[1]
-
-            try:
-                copy_command_int = f"robocopy \"{filepath_obj}\" \"{filepath_int_obj}\" {files_list_readable[i].name}"
-                copy_command_ext = f"robocopy \"{filepath_obj}\" \"{filepath_ext_obj}\" {files_list_readable[i].name}"
-                os.system(copy_command_int)
-                os.system(copy_command_ext)
-            except:
-                file_copy_window.write_event_value('Error', "Error when trying to copy file.")
-                break
-            
-            try:
-                new_filepath_obj = filepath_ext_obj
-
-                original_file = new_filepath_obj / files_list_readable[i].name
-                renamed_file = new_filepath_obj / files_list_readable[i].name.replace(f"_{int_num}_", f"_{ext_num}_")
-                os.rename(original_file, renamed_file)
-            except:
-                file_copy_window.write_event_value('Error', "Error when trying to rename file.")
-                break
-
-            try:
-                file = filepath_obj / files_list_readable[i].name
-                os.remove(file)
-            except:
-                file_copy_window.write_event_value('Error', "Error when trying to delete original file.")
-                break
-        
-        else:
-            error_files.append(files_list_readable[i].name)
-
-        iterations += 1
-
-    if len(error_files) > 0:
-        with open(filepath_obj / "log (only created if some files didn't copy).txt", 'w') as f:
-            f.write("Some files couldn't be copied and renamed due to not having matching internal numbers in the viewlist: \n")
-            for error in error_files:
-                f.write(error + "\n")
-
-
-    tracking.update_Gsheet_Cell('Dplate Collector/Image Renamer', iterations)
-            
+    renumber_images(filepath, from_internal=True)
 
 
 def image_rename_ext_to_int(filepath):
-    global running
+    renumber_images(filepath, from_internal=False)
 
-    filepath_obj = Path(filepath)
-    filepath_int_obj = filepath_obj / "InternalNumbering"
-    filepath_ext_obj = filepath_obj / "ExternalNumbering"
 
-    files_list = filepath_obj.glob("*.jpg")
-    files_list_readable = [i for i in files_list]
-
+def renumber_images(filepath, *, from_internal):
+    root = Path(filepath).expanduser()
+    if not root.is_dir():
+        raise FileNotFoundError(f"Choose an existing image folder: {root}")
+    internal = root / "InternalNumbering"
+    external = root / "ExternalNumbering"
+    images = [path for path in root.glob("*.jpg") if path.is_file()]
+    viewlists = {}
     error_files = []
-
     iterations = 0
-    
-    for i in range(0, len(files_list_readable)+1):
-        progress = (i) / (len(files_list_readable)) * 100
-        file_copy_window.write_event_value('Progress', progress)
-
-        # Check if cancel button is clicked
+    for index, image in enumerate(images, 1):
         if not running:
-            break
-
-        # File copying completed
-        if i == len(files_list_readable):
-            file_copy_window.write_event_value('Complete', "File copying completed.")
-            break
-
-
-        filename_separated = str(files_list_readable[i].name).split("_")
-        job_num = filename_separated[0]
-        ext_num = filename_separated[1]
-        dplate_int_num = cs_filesystem.search_ext_give_dplate_int(int(job_num), ext_num)
-        
-        if dplate_int_num is not None:
-            int_num = dplate_int_num[1]
-            
-            try:
-                copy_command_int = f"robocopy \"{filepath_obj}\" \"{filepath_int_obj}\" {files_list_readable[i].name}"
-                copy_command_ext = f"robocopy \"{filepath_obj}\" \"{filepath_ext_obj}\" {files_list_readable[i].name}"
-                os.system(copy_command_int)
-                os.system(copy_command_ext)
-            except:
-                file_copy_window.write_event_value('Error', "Error when trying to copy file.")
-                break
-            
-            try:
-                new_filepath_obj = filepath_int_obj
-
-                original_file = new_filepath_obj / files_list_readable[i].name
-                renamed_file = new_filepath_obj / files_list_readable[i].name.replace(f"_{ext_num}_", f"_{int_num}_")
-                os.rename(original_file, renamed_file)
-            except FileExistsError:
-                file_copy_window.write_event_value('Error', "Error when trying to rename file.")
-                break
-
-            try:
-                file = filepath_obj / files_list_readable[i].name
-                os.remove(file)
-            except:
-                file_copy_window.write_event_value('Error', "Error when trying to delete original file.")
-                break
-        
+            return
+        file_copy_window.write_event_value('Progress', index / len(images) * 100)
+        job_num, _, suffix = image.name.partition("_")
+        number, separator, _ = suffix.partition("_")
+        if not (job_num.isdecimal() and number and separator):
+            error_files.append(f"{image.name} (expected a job number and view number)")
+            continue
+        if job_num not in viewlists:
+            rows = read_viewlist(latest_viewlist(job_folder(job_num)))
+            mapping = {}
+            for row in rows:
+                old, new = (row.internal, row.external) if from_internal else (row.external, row.internal)
+                if old:
+                    mapping.setdefault(old, new)
+            viewlists[job_num] = mapping
+        new_number = viewlists[job_num].get(number)
+        if new_number:
+            new_folder = external if from_internal else internal
+            new_name = image.name.replace(f"_{number}_", f"_{new_number}_")
+            destination = new_folder / new_name
+            if destination != new_folder / image.name and destination.exists():
+                raise FileExistsError(f"Rename destination already exists: {destination}")
+            run_copy(f'robocopy "{root}" "{internal}" "{image.name}"')
+            run_copy(f'robocopy "{root}" "{external}" "{image.name}"')
+            if not (internal / image.name).is_file() or not (external / image.name).is_file():
+                raise OSError(f"Both copies were not found for {image.name}; source retained.")
+            if destination != new_folder / image.name:
+                (new_folder / image.name).rename(destination)
+            image.unlink()
         else:
-            error_files.append(files_list_readable[i].name)
-
+            error_files.append(image.name)
         iterations += 1
 
-    if len(error_files) > 0:
-        with open(filepath_obj / "log (only created if some files didn't copy).txt", 'w') as f:
-            f.write("Some files couldn't be copied and renamed due to not having matching external numbers in the viewlist: \n")
-            for error in error_files:
-                f.write(error + "\n")
-
-    tracking.update_Gsheet_Cell('Dplate Collector/Image Renamer', iterations)
-
+    if error_files:
+        style = "internal" if from_internal else "external"
+        log = root / "log (only created if some files didn't copy).txt"
+        log.write_text(f"Files with no matching {style} view number:\n" + "\n".join(error_files) + "\n",
+                       encoding="utf-8")
+    if running:
+        tracking.update_Gsheet_Cell('Dplate Collector/Image Renamer', iterations)
+        message = "File copying completed."
+        if error_files:
+            message += f" See the log for {len(error_files)} unmatched file(s)."
+        file_copy_window.write_event_value('Complete', message)
 
 
 # Event loop for the main window
@@ -665,11 +358,23 @@ while True:
                 main_window.un_hide()  # Show the main window again
                 break
             if file_select_event == 'Enter':
-                job_num = file_select_values[0]
-                live_jobs = cs_filesystem.list_of_live_jobs()
-                if job_num in live_jobs:
-                    viewlist_path = cs_filesystem.latest_viewlist(int(job_num))
-                    file_select_window['-VIEWLIST-'].update(str(viewlist_path))
+                try:
+                    path = latest_viewlist(job_folder(file_select_values[0]))
+                except (OSError, ValueError) as error:
+                    file_select_window['-VIEWLIST-'].update("")
+                    ui.popup(str(error))
+                else:
+                    file_select_window['-VIEWLIST-'].update(str(path))
+                continue
+
+            if file_select_event != 'Copy files':
+                continue
+            if not (file_select_values['-INT-'] or file_select_values['-EXT-']):
+                ui.popup("Choose internal numbering, external numbering, or both.")
+                continue
+            if not (file_select_values['-VIEWLIST-'] and file_select_values['-DEST-']):
+                ui.popup("Choose an Excel viewlist and destination folder before copying.")
+                continue
 
             if file_select_values['-TIF-'] == True:
                 tif = True
@@ -685,15 +390,15 @@ while True:
                 if file_select_values['-VIEWLIST-'] == '' or file_select_values['-DEST-'] == '':
                     continue
 
-                viewlist_path_obj = Path(file_select_values['-VIEWLIST-'])
-                dest_folder_obj = Path(file_select_values['-DEST-'])
+                viewlist_path_obj = Path(file_select_values['-VIEWLIST-']).expanduser()
+                dest_folder_obj = Path(file_select_values['-DEST-']).expanduser()
 
-                if not viewlist_path_obj.exists() or not dest_folder_obj.exists():
-                    ui.popup("Please enter valid file paths!")
+                if not viewlist_path_obj.is_file() or viewlist_path_obj.suffix.lower() != ".xlsx" or not dest_folder_obj.is_dir():
+                    ui.popup("Choose an existing .xlsx viewlist and destination folder.")
                     continue
 
-                selected_file = file_select_values['-VIEWLIST-']
-                selected_folder = file_select_values['-DEST-']
+                selected_file = viewlist_path_obj
+                selected_folder = dest_folder_obj
 
                 main_window.hide()  # Hide the main window
 
@@ -706,57 +411,53 @@ while True:
 
                 # Create the file copy window
                 file_copy_window = ui.Window("File Copy", file_copy_layout, font=('Arial', 12, 'bold'))
-                running, ending = True, False
+                running = True
 
                 # Start the file copy thread for Internal View No.
-                copy_thread = threading.Thread(target=dplate_collector_int, args=(selected_file, selected_folder,))
+                copy_thread = threading.Thread(target=report_worker_error, args=(file_copy_window, lambda: running, dplate_collector_int, selected_file, selected_folder,))
                 copy_thread.start()
 
                 # Event loop for the file copy window
                 while True:
                     file_copy_event, file_copy_values = file_copy_window.read(timeout=100)
                     if file_copy_event == ui.WIN_CLOSED:
-                        if running:
-                            running = False
-                            ending = True
-                        else:
-                            break
+                        running = False
+                        copy_thread.join()
+                        break
                     elif file_copy_event == 'Error':
                         running = False
                         message = file_copy_values[file_copy_event]
                         ui.popup(message)
-                        if ending:
-                            break
                         copy_thread.join()  # Wait for the copy thread to finish
                         file_copy_window.close()
                         break
                     elif file_copy_event == 'Cancel':
                         running = False
                         ui.popup("File copying cancelled.")
-                        if ending:
-                            break
                         copy_thread.join()  # Wait for the copy thread to finish
                         file_copy_window.close()
                         break
                     elif file_copy_event == 'Complete':
-                        message = file_copy_values[file_copy_event]
-                        ui.popup(message)
+                        copy_thread.join()
+                        running = False
+                        ui.popup(file_copy_values[file_copy_event])
                         file_copy_window.close()
+                        break
 
 
             if file_select_values['-EXT-'] == True:
                 if file_select_values['-VIEWLIST-'] == '' or file_select_values['-DEST-'] == '':
                     continue
 
-                viewlist_path_obj = Path(file_select_values['-VIEWLIST-'])
-                dest_folder_obj = Path(file_select_values['-DEST-'])
+                viewlist_path_obj = Path(file_select_values['-VIEWLIST-']).expanduser()
+                dest_folder_obj = Path(file_select_values['-DEST-']).expanduser()
 
-                if not viewlist_path_obj.exists() or not dest_folder_obj.exists():
-                    ui.popup("Please enter valid file paths!")
+                if not viewlist_path_obj.is_file() or viewlist_path_obj.suffix.lower() != ".xlsx" or not dest_folder_obj.is_dir():
+                    ui.popup("Choose an existing .xlsx viewlist and destination folder.")
                     continue
 
-                selected_file = file_select_values['-VIEWLIST-']
-                selected_folder = file_select_values['-DEST-']
+                selected_file = viewlist_path_obj
+                selected_folder = dest_folder_obj
 
                 main_window.hide()  # Hide the main window
 
@@ -769,42 +470,38 @@ while True:
 
                 # Create the file copy window
                 file_copy_window = ui.Window("File Copy", file_copy_layout, font=('Arial', 12, 'bold'))
-                running, ending = True, False
+                running = True
 
                 # Start the file copy thread for External View No.
-                copy_thread = threading.Thread(target=dplate_collector_ext, args=(selected_file, selected_folder,))
+                copy_thread = threading.Thread(target=report_worker_error, args=(file_copy_window, lambda: running, dplate_collector_ext, selected_file, selected_folder,))
                 copy_thread.start()
 
                 # Event loop for the file copy window
                 while True:
                     file_copy_event, file_copy_values = file_copy_window.read(timeout=100)
                     if file_copy_event == ui.WIN_CLOSED:
-                        if running:
-                            running = False
-                            ending = True
-                        else:
-                            break
+                        running = False
+                        copy_thread.join()
+                        break
                     elif file_copy_event == 'Error':
                         running = False
                         message = file_copy_values[file_copy_event]
                         ui.popup(message)
-                        if ending:
-                            break
                         copy_thread.join()  # Wait for the copy thread to finish
                         file_copy_window.close()
                         break
                     elif file_copy_event == 'Cancel':
                         running = False
                         ui.popup("File copying cancelled.")
-                        if ending:
-                            break
                         copy_thread.join()  # Wait for the copy thread to finish
                         file_copy_window.close()
                         break
                     elif file_copy_event == 'Complete':
-                        message = file_copy_values[file_copy_event]
-                        ui.popup(message)
+                        copy_thread.join()
+                        running = False
+                        ui.popup(file_copy_values[file_copy_event])
                         file_copy_window.close()
+                        break
 
     elif main_event == "Image Renamer":
         main_window.hide()  # Hide the main window
@@ -833,9 +530,9 @@ while True:
                 if file_select_values['-FOLDER-'] == '':
                     continue
 
-                folder_path_obj = Path(file_select_values['-FOLDER-'])
+                folder_path_obj = Path(file_select_values['-FOLDER-']).expanduser()
 
-                if not folder_path_obj.exists():
+                if not folder_path_obj.is_dir():
                     ui.popup("Please enter valid file path!")
                     continue
 
@@ -852,52 +549,48 @@ while True:
 
                 # Create the file copy window
                 file_copy_window = ui.Window("File Copy", file_copy_layout, font=('Arial', 12, 'bold'))
-                running, ending = True, False
+                running = True
 
                 # Start the file copy thread for Rename INT to EXT
-                copy_thread = threading.Thread(target=image_rename_int_to_ext, args=(selected_folder,))
+                copy_thread = threading.Thread(target=report_worker_error, args=(file_copy_window, lambda: running, image_rename_int_to_ext, selected_folder,))
                 copy_thread.start()
 
                 # Event loop for the file copy window
                 while True:
                     file_copy_event, file_copy_values = file_copy_window.read(timeout=100)
                     if file_copy_event == ui.WIN_CLOSED:
-                        if running:
-                            running = False
-                            ending = True
-                        else:
-                            break
+                        running = False
+                        copy_thread.join()
+                        break
                     elif file_copy_event == 'Error':
                         running = False
                         message = file_copy_values[file_copy_event]
                         ui.popup(message)
-                        if ending:
-                            break
                         copy_thread.join()  # Wait for the copy thread to finish
                         file_copy_window.close()
                         break
                     elif file_copy_event == 'Cancel':
                         running = False
                         ui.popup("File copying cancelled.")
-                        if ending:
-                            break
                         copy_thread.join()  # Wait for the copy thread to finish
                         file_copy_window.close()
                         break
                     elif file_copy_event == 'Progress':
                         file_copy_window["-PROGRESS_BAR-"].update(file_copy_values[file_copy_event])
                     elif file_copy_event == 'Complete':
-                        message = file_copy_values[file_copy_event]
-                        ui.popup(message)
+                        copy_thread.join()
+                        running = False
+                        ui.popup(file_copy_values[file_copy_event])
                         file_copy_window.close()
+                        break
 
             elif file_select_event == "EXT to INT":
                 if file_select_values['-FOLDER-'] == '':
                     continue
 
-                folder_path_obj = Path(file_select_values['-FOLDER-'])
+                folder_path_obj = Path(file_select_values['-FOLDER-']).expanduser()
 
-                if not folder_path_obj.exists():
+                if not folder_path_obj.is_dir():
                     ui.popup("Please enter valid file path!")
                     continue
 
@@ -914,44 +607,40 @@ while True:
 
                 # Create the file copy window
                 file_copy_window = ui.Window("File Copy", file_copy_layout, font=('Arial', 12, 'bold'))
-                running, ending = True, False
+                running = True
 
                 # Start the file copy thread for Rename INT to EXT
-                copy_thread = threading.Thread(target=image_rename_ext_to_int, args=(selected_folder,))
+                copy_thread = threading.Thread(target=report_worker_error, args=(file_copy_window, lambda: running, image_rename_ext_to_int, selected_folder,))
                 copy_thread.start()
 
                 # Event loop for the file copy window
                 while True:
                     file_copy_event, file_copy_values = file_copy_window.read(timeout=100)
                     if file_copy_event == ui.WIN_CLOSED:
-                        if running:
-                            running = False
-                            ending = True
-                        else:
-                            break
+                        running = False
+                        copy_thread.join()
+                        break
                     elif file_copy_event == 'Error':
                         running = False
                         message = file_copy_values[file_copy_event]
                         ui.popup(message)
-                        if ending:
-                            break
                         copy_thread.join()  # Wait for the copy thread to finish
                         file_copy_window.close()
                         break
                     elif file_copy_event == 'Cancel':
                         running = False
                         ui.popup("File copying cancelled.")
-                        if ending:
-                            break
                         copy_thread.join()  # Wait for the copy thread to finish
                         file_copy_window.close()
                         break
                     elif file_copy_event == 'Progress':
                         file_copy_window["-PROGRESS_BAR-"].update(file_copy_values[file_copy_event])
                     elif file_copy_event == 'Complete':
-                        message = file_copy_values[file_copy_event]
-                        ui.popup(message)
+                        copy_thread.join()
+                        running = False
+                        ui.popup(file_copy_values[file_copy_event])
                         file_copy_window.close()
+                        break
                 
 
 # Close the main window

@@ -1,4 +1,3 @@
-import glob
 # Tkinter controls for this script's existing window layouts and event handlers.
 from functools import partial as _tk_partial
 from queue import Empty as _TkEmpty, Queue as _TkQueue
@@ -188,28 +187,13 @@ class _TkUI:
 
 ui = _TkUI
 
-import os
+import shutil
 import sys
-import openpyxl
 import threading
 from pathlib import Path
-from importlib import reload
 
-if sys.platform == "darwin":
-    sys.path.append('/Volumes/Assets/16_Scripting/Python/\#\#\ WIP\ Scripts\ \(In\ House\)/Rishi_Python_WIP/cs_filesystem/')
-    sys.path.append('/Volumes/Assets/16_Scripting/Python/\#\#\ WIP\ Scripts\ \(In\ House\)/Anthony_Python_WIP/Snippets/')
-elif sys.platform == "win32":
-    sys.path.append('L:/16_Scripting/Python/## WIP Scripts (In House)/Rishi_Python_WIP/cs_filesystem')
-    sys.path.append('L:/16_Scripting/Python/## WIP Scripts (In House)/Anthony_Python_WIP/Snippets')
+from gui_change_support import DPLATE_FOLDER, job_folder, latest_viewlist, project_for_viewlist, read_viewlist, report_worker_error, run_copy
 
-try:
-    import cs_filesystem
-    # import tracking
-except Exception as error:
-    print(error)
-    sys.exit(1)
-
-cs_filesystem = reload(cs_filesystem)
 
 # Define the main layout
 main_layout = [
@@ -220,188 +204,49 @@ main_layout = [
 main_window = ui.Window("CP Collector Tool", main_layout, font=('Arial', 12, 'bold'))
 
 
+
 def cp_collector_ext(viewlist_path, dest_folder):
-    global running
-
-    columns = cs_filesystem.find_dplate_int_ext_columns(viewlist_path)
-
-    wb = openpyxl.load_workbook(viewlist_path)
-
-    sh = wb.active
-
-    last_row = cs_filesystem.viewlist_last_row(viewlist_path)
-
-    # Reads job number from the job bag name
-    viewlist_path_obj = Path(viewlist_path)
-    path_parts = list(viewlist_path_obj.parts)
-
-    if sys.platform == "win32":
-        job_name = path_parts[1]
-    elif sys.platform == "darwin":
-        job_name = path_parts[3]
-    job_name_separated = job_name.split("_")
-    job_num = job_name_separated[0]
-    
-    if sys.platform == "win32":
-        basepath = "N:\\"
-    elif sys.platform == "darwin":
-        basepath = "/Volumes/LiveJobs/"
-
-    for item in glob.glob(basepath+str(job_num).strip()+"*"):
-        filepath1 = item
-
-    filepath_full = filepath1 + "/Data/Images/Photography/Dplates"
-
-    dplate_column = columns["Dplate"]
-    
-    iterations = 0
-
-    # Copies dplate folders to new folder and renames them to external view numbers
-    for i in range(9, last_row+1):
-        progress = (i) / (last_row) * 100
-        file_copy_window['-PROGRESS_BAR-'].update_bar(progress)
-
-        # Check if cancel button is clicked
-        if not running:
-            break
-
-        # File copying completed
-        if i == last_row:
-            file_copy_window.write_event_value('Complete', "File copying completed.")
-            break
-
-        dplate_cell = sh.cell(row=i, column=dplate_column)
-        
-        if dplate_cell.value is None:
-            continue
-
-        dest_folder_obj = Path(dest_folder)
-        # cp_filepath = filepath_full+"/"+str(dplate_cell.value).strip()+"/"+str(dplate_cell.value).strip()+"_CP"
-        for item in glob.glob(filepath_full+"/"+str(dplate_cell.value).strip()+"/"+"*CP"):
-            cp_filepath = item
-        cp_filepath_obj = Path(cp_filepath)
-        if cp_filepath_obj.exists():
-            try:
-                if sys.platform == "darwin":
-                    copy_command = f"mkdir {dest_folder_obj}/ExternalNums/; find {cp_filepath_obj} \( -name \*.jpg -o -name \*.JPG -o -name \*.jpeg -o -name \*.JPEG \) -exec cp {{}} {dest_folder_obj}/ExternalNums/ \\;"
-                elif sys.platform == "win32":
-                    copy_command = f"robocopy \"{cp_filepath_obj}\" \"{dest_folder_obj}\\ExternalNums\" *.jpg *.jpeg"
-                os.system(copy_command)
-            except:
-                file_copy_window.write_event_value('Error', "Error when trying to copy file.")
-                break
-            
-            ext_num_column = columns["EXTERNAL View No."]
-            ext_num_cell = sh.cell(row=i, column=ext_num_column)
-
-            if ext_num_cell.value is not None:               
-                try:
-                    ext_num_folder = dest_folder+"/ExternalNums/"
-                    ext_num_folder_obj = Path(ext_num_folder)
-                    for item in ext_num_folder_obj.glob(str(dplate_cell.value).strip()[0:6]+"*"):
-                        new_filename = str(ext_num_cell.value).strip() + "_" + item.name
-                        renamed_file = dest_folder + "/ExternalNums" + "/" + new_filename
-                        renamed_file_obj = Path(renamed_file)
-                        os.rename(item, renamed_file_obj)
-                except FileExistsError:
-                    file_copy_window.write_event_value('Error', "Error when renaming file.")
-                    break
-
-        else:
-            continue
-
-        iterations += 1
-
-    # tracking.update_Gsheet_Cell('CP Collector', iterations)
+    collect_cp(viewlist_path, dest_folder, external=True)
 
 
 def cp_collector_int(viewlist_path, dest_folder):
-    global running
+    collect_cp(viewlist_path, dest_folder, external=False)
 
-    columns = cs_filesystem.find_dplate_int_ext_columns(viewlist_path)
-    
-    wb = openpyxl.load_workbook(viewlist_path)
 
-    sh = wb.active
-
-    last_row = cs_filesystem.viewlist_last_row(viewlist_path)
-
-    # Reads job number from the viewlist filename
-    viewlist_path_obj = Path(viewlist_path)
-    path_parts = list(viewlist_path_obj.parts)
-    job_name = path_parts[1]
-    job_name_separated = job_name.split("_")
-    job_num = job_name_separated[0]
-
-    if sys.platform == "win32":
-        basepath = "N:\\"
-    elif sys.platform == "darwin":
-        basepath = "/Volumes/LiveJobs/"
-
-    for item in glob.glob(basepath+str(job_num).strip()+"*"):
-        filepath1 = item
-
-    filepath_full = filepath1 + "/Data/Images/Photography/Dplates"
-
-    dplate_column = columns["Dplate"]
-
-    iterations = 0
-
-    # Copies dplate folders to new folder and renames them to external view numbers
-    for i in range(9, last_row+1):
-        progress = (i) / (last_row) * 100
-        file_copy_window['-PROGRESS_BAR-'].update_bar(progress)
-
-        # Check if cancel button is clicked
+def collect_cp(viewlist_path, dest_folder, *, external):
+    rows = read_viewlist(viewlist_path)
+    source = project_for_viewlist(viewlist_path) / DPLATE_FOLDER
+    target = Path(dest_folder) / ("ExternalNums" if external else "InternalNums")
+    patterns = ("*.jpg", "*.jpeg") if external else ("*.jpg",)
+    for index, row in enumerate(rows, 1):
         if not running:
-            break
-
-        # File copying completed
-        if i == last_row:
-            file_copy_window.write_event_value('Complete', "File copying completed.")
-            break
-
-        dplate_cell = sh.cell(row=i, column=dplate_column)
-        
-        if dplate_cell.value is None:
+            return
+        file_copy_window['-PROGRESS_BAR-'].update_bar(index / len(rows) * 100)
+        if not row.dplate:
             continue
-
-        dest_folder_obj = Path(dest_folder)
-        cp_filepath = filepath_full+"/"+str(dplate_cell.value).strip()+"/"+str(dplate_cell.value).strip()+"_CP"
-        cp_filepath_obj = Path(cp_filepath)
-        if cp_filepath_obj.exists():
-            try:
-                if sys.platform == "darwin":
-                    copy_command = f"mkdir {dest_folder_obj}/InternalNums/; find {cp_filepath_obj} -name \*.jpg -exec cp {{}} {dest_folder_obj}/InternalNums/ \\;"
-                elif sys.platform == "win32":
-                    copy_command = f"robocopy \"{cp_filepath_obj}\" \"{dest_folder_obj}\\InternalNums\" *.jpg"
-                os.system(copy_command)
-            except:
-                file_copy_window.write_event_value('Error', "Error when trying to copy file.")
-                break
-            
-            int_num_column = columns["INTERNAL View No."]
-            int_num_cell = sh.cell(row=i, column=int_num_column)
-
-            if int_num_cell.value is not None:
-                try:
-                    int_num_folder = dest_folder+"/InternalNums/"
-                    int_num_folder_obj = Path(int_num_folder)
-                    for item in int_num_folder_obj.glob(str(dplate_cell.value).strip()+"*"):
-                        new_filename = str(int_num_cell.value).strip() + "_" + item.name
-                        renamed_file = dest_folder + "/InternalNums" + "/" + new_filename
-                        renamed_file_obj = Path(renamed_file)
-                        os.rename(item, renamed_file_obj)
-                except FileExistsError:
-                    file_copy_window.write_event_value('Error', "Error when renaming file.")
-                    break
-
+        dplate = source / row.dplate
+        if external:
+            cp = next(reversed(sorted(path for path in dplate.glob("*CP") if path.is_dir())), None)
         else:
+            cp = dplate / f"{row.dplate}_CP"
+        if cp is None or not cp.is_dir():
             continue
-
-        iterations += 1
-
-    # tracking.update_Gsheet_Cell('CP Collector', iterations)
+        if sys.platform == "darwin":
+            target.mkdir(parents=True, exist_ok=True)
+            extensions = {".jpg", ".JPG", ".jpeg", ".JPEG"} if external else {".jpg"}
+            for path in cp.rglob("*"):
+                if path.is_file() and path.suffix in extensions:
+                    shutil.copy2(path, target)
+        else:
+            run_copy(f'robocopy "{cp}" "{target}" {" ".join(patterns)}')
+        view = row.external if external else row.internal
+        if view:
+            prefix = row.dplate[:6] if external else row.dplate
+            for path in target.glob(prefix + "*"):
+                if path.is_file():
+                    path.rename(target / f"{view}_{path.name}")
+    if running:
+        file_copy_window.write_event_value('Complete', "File copying completed.")
 
 
 # Event loop for the main window
@@ -435,26 +280,38 @@ while True:
                 main_window.un_hide()  # Show the main window again
                 break
             if file_select_event == 'Enter':
-                job_num = file_select_values[0]
-                live_jobs = cs_filesystem.list_of_live_jobs()
-                if job_num in live_jobs:
-                    viewlist_path = cs_filesystem.latest_viewlist(int(job_num))
-                    file_select_window['-VIEWLIST-'].update(str(viewlist_path))
+                try:
+                    path = latest_viewlist(job_folder(file_select_values[0]))
+                except (OSError, ValueError) as error:
+                    file_select_window['-VIEWLIST-'].update("")
+                    ui.popup(str(error))
+                else:
+                    file_select_window['-VIEWLIST-'].update(str(path))
+                continue
+
+            if file_select_event != 'Copy files':
+                continue
+            if not (file_select_values['-INT-'] or file_select_values['-EXT-']):
+                ui.popup("Choose internal numbering, external numbering, or both.")
+                continue
+            if not (file_select_values['-VIEWLIST-'] and file_select_values['-DEST-']):
+                ui.popup("Choose an Excel viewlist and destination folder before copying.")
+                continue
 
             
             if file_select_values['-INT-'] == True:
                 if file_select_values['-VIEWLIST-'] == '' or file_select_values['-DEST-'] == '':
                     continue
 
-                viewlist_path_obj = Path(file_select_values['-VIEWLIST-'])
-                dest_folder_obj = Path(file_select_values['-DEST-'])
+                viewlist_path_obj = Path(file_select_values['-VIEWLIST-']).expanduser()
+                dest_folder_obj = Path(file_select_values['-DEST-']).expanduser()
 
-                if not viewlist_path_obj.exists() or not dest_folder_obj.exists():
-                    ui.popup("Please enter valid file paths!")
+                if not viewlist_path_obj.is_file() or viewlist_path_obj.suffix.lower() != ".xlsx" or not dest_folder_obj.is_dir():
+                    ui.popup("Choose an existing .xlsx viewlist and destination folder.")
                     continue
 
-                selected_file = file_select_values['-VIEWLIST-']
-                selected_folder = file_select_values['-DEST-']
+                selected_file = viewlist_path_obj
+                selected_folder = dest_folder_obj
 
                 main_window.hide()  # Hide the main window
 
@@ -467,57 +324,53 @@ while True:
 
                 # Create the file copy window
                 file_copy_window = ui.Window("File Copy", file_copy_layout, font=('Arial', 12, 'bold'))
-                running, ending = True, False
+                running = True
 
                 # Start the file copy thread for Internal View No.
-                copy_thread = threading.Thread(target=cp_collector_int, args=(selected_file, selected_folder,))
+                copy_thread = threading.Thread(target=report_worker_error, args=(file_copy_window, lambda: running, cp_collector_int, selected_file, selected_folder,))
                 copy_thread.start()
 
                 # Event loop for the file copy window
                 while True:
                     file_copy_event, file_copy_values = file_copy_window.read(timeout=100)
                     if file_copy_event == ui.WIN_CLOSED:
-                        if running:
-                            running = False
-                            ending = True
-                        else:
-                            break
+                        running = False
+                        copy_thread.join()
+                        break
                     elif file_copy_event == 'Error':
                         running = False
                         message = file_copy_values[file_copy_event]
                         ui.popup(message)
-                        if ending:
-                            break
                         copy_thread.join()  # Wait for the copy thread to finish
                         file_copy_window.close()
                         break
                     elif file_copy_event == 'Cancel':
                         running = False
                         ui.popup("File copying cancelled.")
-                        if ending:
-                            break
                         copy_thread.join()  # Wait for the copy thread to finish
                         file_copy_window.close()
                         break
                     elif file_copy_event == 'Complete':
-                        message = file_copy_values[file_copy_event]
-                        ui.popup(message)
+                        copy_thread.join()
+                        running = False
+                        ui.popup(file_copy_values[file_copy_event])
                         file_copy_window.close()
+                        break
 
 
             if file_select_values['-EXT-'] == True:
                 if file_select_values['-VIEWLIST-'] == '' or file_select_values['-DEST-'] == '':
                     continue
 
-                viewlist_path_obj = Path(file_select_values['-VIEWLIST-'])
-                dest_folder_obj = Path(file_select_values['-DEST-'])
+                viewlist_path_obj = Path(file_select_values['-VIEWLIST-']).expanduser()
+                dest_folder_obj = Path(file_select_values['-DEST-']).expanduser()
 
-                if not viewlist_path_obj.exists() or not dest_folder_obj.exists():
-                    ui.popup("Please enter valid file paths!")
+                if not viewlist_path_obj.is_file() or viewlist_path_obj.suffix.lower() != ".xlsx" or not dest_folder_obj.is_dir():
+                    ui.popup("Choose an existing .xlsx viewlist and destination folder.")
                     continue
 
-                selected_file = file_select_values['-VIEWLIST-']
-                selected_folder = file_select_values['-DEST-']
+                selected_file = viewlist_path_obj
+                selected_folder = dest_folder_obj
 
                 main_window.hide()  # Hide the main window
 
@@ -530,39 +383,35 @@ while True:
 
                 # Create the file copy window
                 file_copy_window = ui.Window("File Copy", file_copy_layout, font=('Arial', 12, 'bold'))
-                running, ending = True, False
+                running = True
 
                 # Start the file copy thread for External View No.
-                copy_thread = threading.Thread(target=cp_collector_ext, args=(selected_file, selected_folder,))
+                copy_thread = threading.Thread(target=report_worker_error, args=(file_copy_window, lambda: running, cp_collector_ext, selected_file, selected_folder,))
                 copy_thread.start()
 
                 # Event loop for the file copy window
                 while True:
                     file_copy_event, file_copy_values = file_copy_window.read(timeout=100)
                     if file_copy_event == ui.WIN_CLOSED:
-                        if running:
-                            running = False
-                            ending = True
-                        else:
-                            break
+                        running = False
+                        copy_thread.join()
+                        break
                     elif file_copy_event == 'Error':
                         running = False
                         message = file_copy_values[file_copy_event]
                         ui.popup(message)
-                        if ending:
-                            break
                         copy_thread.join()  # Wait for the copy thread to finish
                         file_copy_window.close()
                         break
                     elif file_copy_event == 'Cancel':
                         running = False
                         ui.popup("File copying cancelled.")
-                        if ending:
-                            break
                         copy_thread.join()  # Wait for the copy thread to finish
                         file_copy_window.close()
                         break
                     elif file_copy_event == 'Complete':
-                        message = file_copy_values[file_copy_event]
-                        ui.popup(message)
+                        copy_thread.join()
+                        running = False
+                        ui.popup(file_copy_values[file_copy_event])
                         file_copy_window.close()
+                        break
